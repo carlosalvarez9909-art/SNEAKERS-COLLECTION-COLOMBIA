@@ -6,6 +6,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { fetchTopRankings, saveTopRanking } from '../lib/catalog';
 import { TOP_LISTS, type TopListId } from '../lib/productMetrics';
 import { fetchAdminOrders, updateOrderFulfillment, markOrderPaid, fetchCustomers, deleteCustomer, fetchProductCosts, type AdminOrder, type RegisteredCustomer } from '../lib/catalog';
+import { fetchPendingBatch, importSupplierBatch, type SupplierBatch } from '../lib/catalog';
 import { CustomerSignup } from './CustomerSignup';
 import { 
   Settings, Database, Plus, Trash2, Edit3, Save, CheckCircle, 
@@ -192,6 +193,30 @@ export const AdminPanel: React.FC = () => {
     void refreshCatalog().catch(() => undefined);
     void fetchProductCosts().then(setProductCosts);
   }, [isAuthenticated]);
+
+  // Lote de proveedores pendiente (public/lotes/pendiente.json)
+  const [pendingBatch, setPendingBatch] = useState<SupplierBatch | null>(null);
+  const [batchProgress, setBatchProgress] = useState('');
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void fetchPendingBatch().then(setPendingBatch);
+  }, [isAuthenticated]);
+  const runBatchImport = async () => {
+    if (!pendingBatch) return;
+    setBatchProgress('Importando…');
+    try {
+      await importSupplierBatch(pendingBatch, (done, total) => setBatchProgress(`Importando ${done} de ${total}…`));
+      setAdminMessage(`${pendingBatch.products.length} referencias de ${pendingBatch.label} quedaron como borrador. Revísalas en «Borradores» y publica las que quieras.`);
+      setPendingBatch(null);
+      setProductFilter('draft');
+      await refreshCatalog();
+      void fetchProductCosts().then(setProductCosts);
+    } catch (error) {
+      setAdminMessage(error instanceof Error ? `No se pudo importar el lote: ${error.message}` : 'No se pudo importar el lote.');
+    } finally {
+      setBatchProgress('');
+    }
+  };
 
   const draftCount = allProducts.filter(p => p.isPublished === false).length;
   const listedProducts = allProducts.filter(p =>
@@ -1055,6 +1080,17 @@ export const AdminPanel: React.FC = () => {
                 {draftCount > 0 && <span className="ml-2 text-amber-400">· {draftCount} borradores</span>}
               </h3>
               <div className="flex flex-wrap gap-2">
+                {pendingBatch && (
+                  <button
+                    id="admin-import-supplier-batch"
+                    type="button"
+                    onClick={() => void runBatchImport()}
+                    disabled={Boolean(batchProgress)}
+                    className="rounded-full bg-amber-500 px-4 py-2 text-[10px] font-bold uppercase text-neutral-950 disabled:opacity-60"
+                  >
+                    {batchProgress || `IMPORTAR ${pendingBatch.products.length} NUEVAS · ${pendingBatch.label}`}
+                  </button>
+                )}
                 <button
                   id="admin-import-initial-products"
                   type="button"

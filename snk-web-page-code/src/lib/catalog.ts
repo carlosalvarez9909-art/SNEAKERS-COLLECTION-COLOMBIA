@@ -458,3 +458,47 @@ export async function saveTopRanking(listId: 'sold' | 'rating' | 'deals' | 'new'
     throw error;
   }
 }
+
+// Lotes de proveedores: un archivo /lotes/pendiente.json con marcas, productos (borradores) y costos.
+// El admin lo importa con un clic; queda registrado en catalog_imports para no repetirlo.
+export type SupplierBatch = {
+  id: string;
+  label: string;
+  brands: BrandRow[];
+  products: ProductRow[];
+  costs: { product_id: string; supplier: string; cost: number }[];
+};
+
+export async function fetchPendingBatch(): Promise<SupplierBatch | null> {
+  try {
+    const res = await fetch('/lotes/pendiente.json', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const batch = await res.json() as SupplierBatch;
+    if (!batch?.id || !Array.isArray(batch.products) || !supabase) return null;
+    const { data } = await supabase.from('catalog_imports').select('id').eq('id', batch.id).maybeSingle();
+    return data ? null : batch;
+  } catch {
+    return null;
+  }
+}
+
+export async function importSupplierBatch(batch: SupplierBatch, onProgress?: (done: number, total: number) => void) {
+  if (!supabase) throw new Error('Configura Supabase antes de importar.');
+  if (batch.brands.length) {
+    const { error } = await supabase.from('brands').upsert(batch.brands, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw error;
+  }
+  // Sin sobrescribir: si una referencia ya existe (por ejemplo, ya editada), se deja como está.
+  for (let i = 0; i < batch.products.length; i += 50) {
+    const chunk = batch.products.slice(i, i + 50);
+    const { error } = await supabase.from('products').upsert(chunk, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw error;
+    onProgress?.(Math.min(i + 50, batch.products.length), batch.products.length);
+  }
+  if (batch.costs.length) {
+    const { error } = await supabase.from('product_costs').upsert(batch.costs, { onConflict: 'product_id', ignoreDuplicates: true });
+    if (error) throw error;
+  }
+  const { error: markerError } = await supabase.from('catalog_imports').insert({ id: batch.id });
+  if (markerError) throw markerError;
+}
