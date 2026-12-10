@@ -206,7 +206,7 @@ export const AdminPanel: React.FC = () => {
     setBatchProgress('Importando…');
     try {
       await importSupplierBatch(pendingBatch, (done, total) => setBatchProgress(`Importando ${done} de ${total}…`));
-      setAdminMessage(`${pendingBatch.products.length} referencias de ${pendingBatch.label} quedaron como borrador. Revísalas en «Borradores» y publica las que quieras.`);
+      setAdminMessage(pendingBatch.replace ? `Corrección aplicada: ${pendingBatch.label}.` : `${pendingBatch.products.length} referencias de ${pendingBatch.label} quedaron como borrador. Revísalas en «Borradores» y publica las que quieras.`);
       setPendingBatch(null);
       setProductFilter('draft');
       await refreshCatalog();
@@ -1088,7 +1088,7 @@ export const AdminPanel: React.FC = () => {
                     disabled={Boolean(batchProgress)}
                     className="rounded-full bg-amber-500 px-4 py-2 text-[10px] font-bold uppercase text-neutral-950 disabled:opacity-60"
                   >
-                    {batchProgress || `IMPORTAR ${pendingBatch.products.length} NUEVAS · ${pendingBatch.label}`}
+                    {batchProgress || (pendingBatch.replace ? `APLICAR CORRECCIÓN · ${pendingBatch.label}` : `IMPORTAR ${pendingBatch.products.length} NUEVAS · ${pendingBatch.label}`)}
                   </button>
                 )}
                 <button

@@ -467,6 +467,10 @@ export type SupplierBatch = {
   brands: BrandRow[];
   products: ProductRow[];
   costs: { product_id: string; supplier: string; cost: number }[];
+  // replace: true sobrescribe las referencias del lote (para corregir un lote ya importado).
+  replace?: boolean;
+  // Referencias del lote anterior que se deben borrar (repetidas).
+  delete_ids?: string[];
 };
 
 export async function fetchPendingBatch(): Promise<SupplierBatch | null> {
@@ -491,12 +495,16 @@ export async function importSupplierBatch(batch: SupplierBatch, onProgress?: (do
   // Sin sobrescribir: si una referencia ya existe (por ejemplo, ya editada), se deja como está.
   for (let i = 0; i < batch.products.length; i += 50) {
     const chunk = batch.products.slice(i, i + 50);
-    const { error } = await supabase.from('products').upsert(chunk, { onConflict: 'id', ignoreDuplicates: true });
+    const { error } = await supabase.from('products').upsert(chunk, { onConflict: 'id', ignoreDuplicates: !batch.replace });
     if (error) throw error;
     onProgress?.(Math.min(i + 50, batch.products.length), batch.products.length);
   }
   if (batch.costs.length) {
-    const { error } = await supabase.from('product_costs').upsert(batch.costs, { onConflict: 'product_id', ignoreDuplicates: true });
+    const { error } = await supabase.from('product_costs').upsert(batch.costs, { onConflict: 'product_id', ignoreDuplicates: !batch.replace });
+    if (error) throw error;
+  }
+  if (batch.delete_ids?.length) {
+    const { error } = await supabase.from('products').delete().in('id', batch.delete_ids);
     if (error) throw error;
   }
   const { error: markerError } = await supabase.from('catalog_imports').insert({ id: batch.id });
